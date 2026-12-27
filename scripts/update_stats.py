@@ -22,7 +22,17 @@ query($login: String!) {
       totalCommitContributions
       totalPullRequestContributions
       totalIssueContributions
-      contributionCalendar { totalContributions }
+      contributionCalendar {
+        totalContributions
+        weeks {
+          contributionDays {
+            contributionCount
+            color
+            weekday
+            date
+          }
+        }
+      }
     }
   }
 }
@@ -165,4 +175,272 @@ langs_svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="420" height="170"
 
 (out_dir / "github_stats.svg").write_text(stats_svg, encoding="utf-8")
 (out_dir / "top_langs.svg").write_text(langs_svg, encoding="utf-8")
+
+# ---- Sakura Branch-Framed Contribution Calendar + Eating/Barfing Snake SVG ----
+weeks = data["contributionsCollection"]["contributionCalendar"]["weeks"]
+# Keep last 52 weeks cleanly centered
+weeks = weeks[-52:]
+num_weeks = len(weeks)
+
+# Pink + Cream palette
+DAY_COLORS = [
+    "#2e2534",  # 0: subtle dusk plum
+    "#805468",  # 1: dusty rose
+    "#d48da4",  # 2: soft blush
+    "#f4a7b9",  # 3: sakura pink
+    "#f9e5cd",  # 4: warm cream highlight
+]
+
+def level_for_count(c):
+    if c <= 0:
+        return 0
+    if c <= 2:
+        return 1
+    if c <= 5:
+        return 2
+    if c <= 10:
+        return 3
+    return 4
+
+CELL = 11
+GAP = 3
+STEP = CELL + GAP
+GRID_X = 36
+GRID_Y = 48
+GRID_W = num_weeks * STEP - GAP
+GRID_H = 7 * STEP - GAP
+CW = GRID_X * 2 + GRID_W
+CH = GRID_Y + GRID_H + 54
+
+# Collect snake patrol path (smooth zig-zag across rows 1, 3, 5 in last 24 active columns)
+snake_path = []
+# Go across rows from left to right on row 1, right to left on row 3, left to right on row 5
+start_col = 0
+end_col = num_weeks - 1
+stride = 2
+for c in range(start_col, end_col + 1, stride):
+    snake_path.append((c, 1))
+for c in range(end_col, start_col - 1, -stride):
+    snake_path.append((c, 3))
+for c in range(start_col, end_col + 1, stride):
+    snake_path.append((c, 5))
+
+# Keep path crisp and snappy
+TOTAL_DUR = 14.0  # seconds
+EAT_END = 10.2    # seconds spent eating across grid
+BARF_START = 10.4
+BARF_END = 12.6
+
+# Map (col, row) -> time eaten
+eat_time_map = {}
+n_pts = len(snake_path)
+for i, coord in enumerate(snake_path):
+    eat_time_map[coord] = (i / max(1, n_pts - 1)) * EAT_END
+
+cells_svg = []
+for w_idx, w in enumerate(weeks):
+    for d in w["contributionDays"]:
+        r_idx = d["weekday"]
+        cnt = d["contributionCount"]
+        lvl = level_for_count(cnt)
+        fill = DAY_COLORS[lvl]
+        x = GRID_X + w_idx * STEP
+        y = GRID_Y + r_idx * STEP
+        if (w_idx, r_idx) in eat_time_map and lvl > 0:
+            te = eat_time_map[(w_idx, r_idx)]
+            t1 = max(0.01, (te - 0.08) / TOTAL_DUR)
+            t2 = min(0.95, (te + 0.04) / TOTAL_DUR)
+            t3 = min(0.97, (BARF_END - 0.6) / TOTAL_DUR)
+            t4 = min(0.99, (BARF_END + 0.2) / TOTAL_DUR)
+            cells_svg.append(
+                f'<rect x="{x}" y="{y}" width="{CELL}" height="{CELL}" rx="2.5" fill="{fill}">'
+                f'<animate attributeName="fill" values="{fill};{fill};#2e2534;#2e2534;{fill};{fill}" '
+                f'keyTimes="0;{t1:.4f};{t2:.4f};{t3:.4f};{t4:.4f};1" dur="{TOTAL_DUR}s" repeatCount="indefinite"/>'
+                f'</rect>'
+            )
+        else:
+            cells_svg.append(f'<rect x="{x}" y="{y}" width="{CELL}" height="{CELL}" rx="2.5" fill="{fill}"/>')
+
+# Build smooth motion keyTimes for snake head + 3 body segments (offset behind head)
+def build_motion_vals(seg_offset_idx):
+    xs, ys, kts = [], [], []
+    # Pause at last point during barfing
+    last_c, last_r = snake_path[-1]
+    for i in range(n_pts):
+        idx = max(0, i - seg_offset_idx)
+        c, r = snake_path[idx]
+        xs.append(f"{GRID_X + c * STEP + CELL / 2:.1f}")
+        ys.append(f"{GRID_Y + r * STEP + CELL / 2:.1f}")
+        t = (i / max(1, n_pts - 1)) * (EAT_END / TOTAL_DUR)
+        kts.append(f"{t:.4f}")
+    # Hold position while barfing
+    lx = f"{GRID_X + max(0, last_c - seg_offset_idx * 0) * STEP + CELL / 2:.1f}"
+    ly = f"{GRID_Y + last_r * STEP + CELL / 2:.1f}"
+    if seg_offset_idx > 0:
+        bx = GRID_X + max(0, last_c - seg_offset_idx * 2) * STEP + CELL / 2
+        lx = f"{bx:.1f}"
+    xs.extend([lx, lx, f"{GRID_X + 0 * STEP + CELL / 2:.1f}"])
+    ys.extend([ly, ly, f"{GRID_Y + 1 * STEP + CELL / 2:.1f}"])
+    kts.extend([f"{BARF_END / TOTAL_DUR:.4f}", "0.9600", "1.0000"])
+    return ";".join(xs), ";".join(ys), ";".join(kts)
+
+head_x, head_y, head_kt = build_motion_vals(0)
+b1_x, b1_y, b1_kt = build_motion_vals(1)
+b2_x, b2_y, b2_kt = build_motion_vals(2)
+b3_x, b3_y, b3_kt = build_motion_vals(3)
+
+# Barf coordinates originate from snake head's end position (bottom-right corner)
+bx0 = GRID_X + snake_path[-1][0] * STEP + CELL / 2
+by0 = GRID_Y + snake_path[-1][1] * STEP + CELL / 2
+t_bs = BARF_START / TOTAL_DUR
+t_bm = (BARF_START + 0.9) / TOTAL_DUR
+t_be = BARF_END / TOTAL_DUR
+
+barf_particles = [
+    (-28, -26, "#f4a7b9", 6),
+    (-46, -12, "#f9e5cd", 5),
+    (-16, -34, "#d8b4e2", 5.5),
+    (-38, 10, "#f7c8d4", 6),
+    (-62, -4, "#f4a7b9", 4.5),
+    (-24, 18, "#f9e5cd", 5),
+    (-52, 16, "#e89eb8", 5),
+    (-10, -22, "#f6c1a8", 4.5),
+]
+barf_svg = []
+for ox, oy, col, sz in barf_particles:
+    barf_svg.append(
+        f'<rect x="{bx0 - sz/2:.1f}" y="{by0 - sz/2:.1f}" width="{sz}" height="{sz}" rx="1.5" fill="{col}" opacity="0">'
+        f'<animate attributeName="opacity" values="0;0;1;0.9;0;0" '
+        f'keyTimes="0;{t_bs:.4f};{t_bs + 0.015:.4f};{t_bm:.4f};{t_be:.4f};1" dur="{TOTAL_DUR}s" repeatCount="indefinite"/>'
+        f'<animate attributeName="x" values="{bx0 - sz/2:.1f};{bx0 - sz/2:.1f};{bx0 + ox*0.6 - sz/2:.1f};{bx0 + ox - sz/2:.1f};{bx0 + ox - sz/2:.1f};{bx0 - sz/2:.1f}" '
+        f'keyTimes="0;{t_bs:.4f};{t_bs + 0.04:.4f};{t_bm:.4f};{t_be:.4f};1" dur="{TOTAL_DUR}s" repeatCount="indefinite"/>'
+        f'<animate attributeName="y" values="{by0 - sz/2:.1f};{by0 - sz/2:.1f};{by0 + oy*0.8 - sz/2:.1f};{by0 + oy + 8 - sz/2:.1f};{by0 + oy + 8 - sz/2:.1f};{by0 - sz/2:.1f}" '
+        f'keyTimes="0;{t_bs:.4f};{t_bs + 0.04:.4f};{t_bm:.4f};{t_be:.4f};1" dur="{TOTAL_DUR}s" repeatCount="indefinite"/>'
+        f'</rect>'
+    )
+
+# Tiny "BLEH!" puff ellipse right at snake mouth during barf
+barf_stream = (
+    f'<ellipse cx="{bx0 - 12:.1f}" cy="{by0:.1f}" rx="14" ry="5" fill="#f9e5cd" opacity="0">'
+    f'<animate attributeName="opacity" values="0;0;0.85;0.6;0;0" '
+    f'keyTimes="0;{t_bs:.4f};{t_bs + 0.015:.4f};{t_bm:.4f};{t_be:.4f};1" dur="{TOTAL_DUR}s" repeatCount="indefinite"/>'
+    f'<animate attributeName="rx" values="2;2;18;24;2;2" '
+    f'keyTimes="0;{t_bs:.4f};{t_bs + 0.03:.4f};{t_bm:.4f};{t_be:.4f};1" dur="{TOTAL_DUR}s" repeatCount="indefinite"/>'
+    f'</ellipse>'
+)
+
+# Legend swatches (pink -> cream)
+legend_x = CW - 148
+legend_y = CH - 24
+legend_swatches = "".join(
+    f'<rect x="{legend_x + 34 + i * 15}" y="{legend_y - 9}" width="10" height="10" rx="2" fill="{DAY_COLORS[i]}"/>'
+    for i in range(5)
+)
+
+contrib_svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{CW}" height="{CH}" viewBox="0 0 {CW} {CH}" fill="none">
+  <defs>
+    <linearGradient id="cbg" x1="0" y1="0" x2="{CW}" y2="{CH}" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#241c2b"/>
+      <stop offset="60%" stop-color="#1e1825"/>
+      <stop offset="100%" stop-color="#291f2a"/>
+    </linearGradient>
+    <linearGradient id="woodGrad" x1="0" y1="0" x2="{CW}" y2="{CH}" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5d4043"/>
+      <stop offset="50%" stop-color="#4a3337"/>
+      <stop offset="100%" stop-color="#614245"/>
+    </linearGradient>
+    <linearGradient id="titlePinkCream" x1="0" y1="0" x2="260" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f4a7b9"/>
+      <stop offset="100%" stop-color="#f9e5cd"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Base card -->
+  <rect x="4" y="4" width="{CW - 8}" height="{CH - 8}" rx="16" fill="url(#cbg)" stroke="#f4a7b9" stroke-opacity="0.28" stroke-width="1"/>
+
+  <!-- Twisting tree branches & roots framing the edges -->
+  <g stroke="url(#woodGrad)" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <!-- Top branch -->
+    <path d="M10 38 C28 10, 95 14, 180 10 C270 6, 360 16, 480 11 C610 6, 700 16, {CW - 14} 18" stroke-width="7"/>
+    <path d="M110 11 C135 22, 160 20, 178 27" stroke-width="3"/>
+    <path d="M310 11 C330 21, 355 23, 376 19" stroke-width="2.5"/>
+    <path d="M{CW - 160} 13 C{CW - 125} 26, {CW - 95} 22, {CW - 70} 30" stroke-width="3"/>
+    <!-- Left root/trunk edge -->
+    <path d="M14 26 C6 70, 22 105, 11 146 C6 168, 12 184, 18 {CH - 16}" stroke-width="8"/>
+    <path d="M14 96 C26 108, 28 122, 24 134" stroke-width="2.8"/>
+    <!-- Right branch/root edge -->
+    <path d="M{CW - 14} 18 C{CW - 6} 62, {CW - 22} 108, {CW - 11} 152 C{CW - 6} 174, {CW - 14} 186, {CW - 18} {CH - 16}" stroke-width="7.5"/>
+    <path d="M{CW - 14} 122 C{CW - 28} 132, {CW - 28} 148, {CW - 24} 158" stroke-width="2.6"/>
+    <!-- Bottom tangled roots -->
+    <path d="M18 {CH - 16} C90 {CH - 6}, 170 {CH - 18}, 290 {CH - 10} C410 {CH - 3}, 560 {CH - 18}, 690 {CH - 10} C740 {CH - 7}, {CW - 60} {CH - 16}, {CW - 18} {CH - 16}" stroke-width="7.5"/>
+    <path d="M180 {CH - 13} C198 {CH - 24}, 220 {CH - 22}, 235 {CH - 28}" stroke-width="2.5"/>
+    <path d="M{CW - 200} {CH - 12} C{CW - 180} {CH - 23}, {CW - 155} {CH - 22}, {CW - 140} {CH - 28}" stroke-width="2.6"/>
+  </g>
+
+  <!-- Subtle bark highlight lines -->
+  <g stroke="#856062" stroke-opacity="0.45" stroke-width="1.2" stroke-linecap="round" fill="none">
+    <path d="M35 16 C110 12, 160 12, 230 10"/>
+    <path d="M16 {CH - 20} C110 {CH - 10}, 180 {CH - 18}, 250 {CH - 13}"/>
+    <path d="M{CW - 16} 44 C{CW - 12} 76, {CW - 20} 102, {CW - 16} 130"/>
+  </g>
+
+  <!-- Tiny sakura blossoms & cream buds on the branch corners -->
+  <g>
+    <circle cx="26" cy="22" r="5" fill="#f4a7b9"/>
+    <circle cx="34" cy="18" r="3.8" fill="#f9e5cd"/>
+    <circle cx="18" cy="30" r="3.6" fill="#f7c8d4"/>
+    <circle cx="178" cy="27" r="3.5" fill="#f4a7b9"/>
+    <circle cx="{CW - 26}" cy="24" r="5" fill="#f7c8d4"/>
+    <circle cx="{CW - 34}" cy="19" r="3.6" fill="#f9e5cd"/>
+    <circle cx="{CW - 68}" cy="31" r="3.4" fill="#f4a7b9"/>
+    <circle cx="28" cy="{CH - 22}" r="4.5" fill="#f9e5cd"/>
+    <circle cx="36" cy="{CH - 16}" r="3.5" fill="#f4a7b9"/>
+    <circle cx="{CW - 26}" cy="{CH - 20}" r="4.5" fill="#f4a7b9"/>
+    <circle cx="{CW - 35}" cy="{CH - 25}" r="3.5" fill="#f9e5cd"/>
+    <circle cx="236" cy="{CH - 28}" r="3" fill="#f7c8d4"/>
+  </g>
+
+  <!-- Header -->
+  <text x="{GRID_X}" y="36" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" font-weight="600" fill="url(#titlePinkCream)">Sakura Contributions · {contribs} in the last year</text>
+
+  <!-- Contribution grid -->
+  {"".join(cells_svg)}
+
+  <!-- Barf splash stream & chunks -->
+  {barf_stream}
+  {"".join(barf_svg)}
+
+  <!-- Cute 4-segment Pink/Cream Snake -->
+  <circle r="4.2" fill="#d8b4e2" opacity="0.9">
+    <animate attributeName="cx" values="{b3_x}" keyTimes="{b3_kt}" dur="{TOTAL_DUR}s" repeatCount="indefinite"/>
+    <animate attributeName="cy" values="{b3_y}" keyTimes="{b3_kt}" dur="{TOTAL_DUR}s" repeatCount="indefinite"/>
+  </circle>
+  <circle r="4.8" fill="#e89eb8" opacity="0.95">
+    <animate attributeName="cx" values="{b2_x}" keyTimes="{b2_kt}" dur="{TOTAL_DUR}s" repeatCount="indefinite"/>
+    <animate attributeName="cy" values="{b2_y}" keyTimes="{b2_kt}" dur="{TOTAL_DUR}s" repeatCount="indefinite"/>
+  </circle>
+  <circle r="5.4" fill="#f4a7b9">
+    <animate attributeName="cx" values="{b1_x}" keyTimes="{b1_kt}" dur="{TOTAL_DUR}s" repeatCount="indefinite"/>
+    <animate attributeName="cy" values="{b1_y}" keyTimes="{b1_kt}" dur="{TOTAL_DUR}s" repeatCount="indefinite"/>
+  </circle>
+  <!-- Head with slight puff during barf -->
+  <circle r="6.3" fill="#f9e5cd" stroke="#f4a7b9" stroke-width="1.3">
+    <animate attributeName="cx" values="{head_x}" keyTimes="{head_kt}" dur="{TOTAL_DUR}s" repeatCount="indefinite"/>
+    <animate attributeName="cy" values="{head_y}" keyTimes="{head_kt}" dur="{TOTAL_DUR}s" repeatCount="indefinite"/>
+    <animate attributeName="r" values="6.3;6.3;7.8;6.3;6.3" keyTimes="0;{t_bs:.4f};{t_bs + 0.025:.4f};{t_be:.4f};1" dur="{TOTAL_DUR}s" repeatCount="indefinite"/>
+  </circle>
+  <!-- Tiny cute eye -->
+  <circle r="1.4" fill="#2a2233">
+    <animate attributeName="cx" values="{head_x}" keyTimes="{head_kt}" dur="{TOTAL_DUR}s" repeatCount="indefinite"/>
+    <animate attributeName="cy" values="{';'.join(f'{float(v)-1.6:.1f}' for v in head_y.split(';'))}" keyTimes="{head_kt}" dur="{TOTAL_DUR}s" repeatCount="indefinite"/>
+  </circle>
+
+  <!-- Footer legend -->
+  <text x="{GRID_X}" y="{legend_y}" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif" font-size="10.5" fill="#cbbcd1">eat · barf · repeat 🌸</text>
+  <text x="{legend_x}" y="{legend_y}" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif" font-size="10.5" fill="#cbbcd1">Less</text>
+  {legend_swatches}
+  <text x="{legend_x + 34 + 5 * 15 + 4}" y="{legend_y}" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif" font-size="10.5" fill="#cbbcd1">More</text>
+</svg>
+'''
+(out_dir / "sakura_contrib_snake.svg").write_text(contrib_svg, encoding="utf-8")
 print(f"Updated SVGs: repos={repos}, stars={stars}, commits={commits}, prs={prs}, issues={issues}, contribs={contribs}")

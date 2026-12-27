@@ -57,5 +57,9 @@
 </p>
 
 <p align="center">
+  <img width="100%" src="./assets/sakura_contrib_snake.svg" alt="Sakura Contribution Calendar" />
+</p>
+
+<p align="center">
   <img src="./assets/pink_footer.svg" width="100%" alt="" />
 </p>
