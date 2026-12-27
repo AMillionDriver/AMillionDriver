@@ -369,7 +369,7 @@ contrib_svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{CW}" height="{
   <g stroke="url(#woodGrad)" stroke-linecap="round" stroke-linejoin="round" fill="none">
     <!-- Top branch -->
     <path d="M10 38 C28 10, 95 14, 180 10 C270 6, 360 16, 480 11 C610 6, 700 16, {CW - 14} 18" stroke-width="7"/>
-    <path d="M110 11 C135 22, 160 20, 178 27" stroke-width="3"/>
+    <path d="M110 11 C128 19, 146 18, 162 21" stroke-width="2.6"/>
     <path d="M310 11 C330 21, 355 23, 376 19" stroke-width="2.5"/>
     <path d="M{CW - 160} 13 C{CW - 125} 26, {CW - 95} 22, {CW - 70} 30" stroke-width="3"/>
     <!-- Left root/trunk edge -->
@@ -396,7 +396,7 @@ contrib_svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{CW}" height="{
     <circle cx="26" cy="22" r="5" fill="#f4a7b9"/>
     <circle cx="34" cy="18" r="3.8" fill="#f9e5cd"/>
     <circle cx="18" cy="30" r="3.6" fill="#f7c8d4"/>
-    <circle cx="178" cy="27" r="3.5" fill="#f4a7b9"/>
+    <circle cx="162" cy="21" r="3.2" fill="#f4a7b9"/>
     <circle cx="{CW - 26}" cy="24" r="5" fill="#f7c8d4"/>
     <circle cx="{CW - 34}" cy="19" r="3.6" fill="#f9e5cd"/>
     <circle cx="{CW - 68}" cy="31" r="3.4" fill="#f4a7b9"/>
@@ -408,7 +408,7 @@ contrib_svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{CW}" height="{
   </g>
 
   <!-- Header -->
-  <text x="{GRID_X}" y="36" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" font-weight="600" fill="url(#titlePinkCream)">Sakura Contributions · {contribs} in the last year</text>
+  <text x="{GRID_X}" y="36" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" font-weight="600" fill="url(#titlePinkCream)">{contribs} in the last year</text>
 
   <!-- Contribution grid -->
   {"".join(cells_svg)}
@@ -443,7 +443,6 @@ contrib_svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{CW}" height="{
   </circle>
 
   <!-- Footer legend -->
-  <text x="{GRID_X}" y="{legend_y}" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif" font-size="10.5" fill="#cbbcd1">eat · barf · repeat 🌸</text>
   <text x="{legend_x}" y="{legend_y}" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif" font-size="10.5" fill="#cbbcd1">Less</text>
   {legend_swatches}
   <text x="{legend_x + 34 + 5 * 15 + 4}" y="{legend_y}" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif" font-size="10.5" fill="#cbbcd1">More</text>
