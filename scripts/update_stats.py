@@ -212,26 +212,33 @@ GRID_H = 7 * STEP - GAP
 CW = GRID_X * 2 + GRID_W
 CH = GRID_Y + GRID_H + 54
 
-# Collect snake patrol path (smooth zig-zag across rows 1, 3, 5 in last 24 active columns)
+# Build a continuous, non-skipping serpentine path across ALL 7 rows (0..6)
+# over the exact active columns containing lit contribution cells
+lit_coords = set()
+for w_idx, w in enumerate(weeks):
+    for d in w["contributionDays"]:
+        if d["contributionCount"] > 0:
+            lit_coords.add((w_idx, d["weekday"]))
+
+if lit_coords:
+    min_c = min(c for c, _ in lit_coords)
+    max_c = max(c for c, _ in lit_coords)
+else:
+    min_c, max_c = 0, num_weeks - 1
+
 snake_path = []
-# Go across rows from left to right on row 1, right to left on row 3, left to right on row 5
-start_col = 0
-end_col = num_weeks - 1
-stride = 2
-for c in range(start_col, end_col + 1, stride):
-    snake_path.append((c, 1))
-for c in range(end_col, start_col - 1, -stride):
-    snake_path.append((c, 3))
-for c in range(start_col, end_col + 1, stride):
-    snake_path.append((c, 5))
+for r in range(7):
+    cols = range(min_c, max_c + 1) if r % 2 == 0 else range(max_c, min_c - 1, -1)
+    for c in cols:
+        snake_path.append((c, r))
 
-# Keep path crisp and snappy
-TOTAL_DUR = 14.0  # seconds
-EAT_END = 10.2    # seconds spent eating across grid
-BARF_START = 10.4
-BARF_END = 12.6
+# Calm, smooth watchable pacing (28s total loop)
+TOTAL_DUR = 28.0
+EAT_END = 22.8
+BARF_START = 23.0
+BARF_END = 26.2
 
-# Map (col, row) -> time eaten
+# Map EVERY (col, row) -> exact time the snake head arrives over it
 eat_time_map = {}
 n_pts = len(snake_path)
 for i, coord in enumerate(snake_path):
@@ -248,10 +255,11 @@ for w_idx, w in enumerate(weeks):
         y = GRID_Y + r_idx * STEP
         if (w_idx, r_idx) in eat_time_map and lvl > 0:
             te = eat_time_map[(w_idx, r_idx)]
-            t1 = max(0.01, (te - 0.08) / TOTAL_DUR)
-            t2 = min(0.95, (te + 0.04) / TOTAL_DUR)
-            t3 = min(0.97, (BARF_END - 0.6) / TOTAL_DUR)
-            t4 = min(0.99, (BARF_END + 0.2) / TOTAL_DUR)
+            t1 = max(0.001, (te - 0.04) / TOTAL_DUR)
+            t2 = min(0.92, (te + 0.06) / TOTAL_DUR)
+            # Regurgitate cells smoothly back during the barf wave
+            t3 = min(0.95, (BARF_START + 1.0) / TOTAL_DUR)
+            t4 = min(0.97, (BARF_END - 0.2) / TOTAL_DUR)
             cells_svg.append(
                 f'<rect x="{x}" y="{y}" width="{CELL}" height="{CELL}" rx="2.5" fill="{fill}">'
                 f'<animate attributeName="fill" values="{fill};{fill};#2e2534;#2e2534;{fill};{fill}" '
@@ -261,11 +269,11 @@ for w_idx, w in enumerate(weeks):
         else:
             cells_svg.append(f'<rect x="{x}" y="{y}" width="{CELL}" height="{CELL}" rx="2.5" fill="{fill}"/>')
 
-# Build smooth motion keyTimes for snake head + 3 body segments (offset behind head)
+# Build smooth motion keyTimes for snake head + 3 trailing body segments
 def build_motion_vals(seg_offset_idx):
     xs, ys, kts = [], [], []
-    # Pause at last point during barfing
     last_c, last_r = snake_path[-1]
+    prev_c, prev_r = snake_path[max(0, n_pts - 1 - seg_offset_idx)]
     for i in range(n_pts):
         idx = max(0, i - seg_offset_idx)
         c, r = snake_path[idx]
@@ -273,14 +281,13 @@ def build_motion_vals(seg_offset_idx):
         ys.append(f"{GRID_Y + r * STEP + CELL / 2:.1f}")
         t = (i / max(1, n_pts - 1)) * (EAT_END / TOTAL_DUR)
         kts.append(f"{t:.4f}")
-    # Hold position while barfing
-    lx = f"{GRID_X + max(0, last_c - seg_offset_idx * 0) * STEP + CELL / 2:.1f}"
-    ly = f"{GRID_Y + last_r * STEP + CELL / 2:.1f}"
-    if seg_offset_idx > 0:
-        bx = GRID_X + max(0, last_c - seg_offset_idx * 2) * STEP + CELL / 2
-        lx = f"{bx:.1f}"
-    xs.extend([lx, lx, f"{GRID_X + 0 * STEP + CELL / 2:.1f}"])
-    ys.extend([ly, ly, f"{GRID_Y + 1 * STEP + CELL / 2:.1f}"])
+    # Hold tail cleanly during barf pause
+    lx = f"{GRID_X + prev_c * STEP + CELL / 2:.1f}"
+    ly = f"{GRID_Y + prev_r * STEP + CELL / 2:.1f}"
+    sx = f"{GRID_X + snake_path[0][0] * STEP + CELL / 2:.1f}"
+    sy = f"{GRID_Y + snake_path[0][1] * STEP + CELL / 2:.1f}"
+    xs.extend([lx, lx, sx])
+    ys.extend([ly, ly, sy])
     kts.extend([f"{BARF_END / TOTAL_DUR:.4f}", "0.9600", "1.0000"])
     return ";".join(xs), ";".join(ys), ";".join(kts)
 
