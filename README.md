@@ -52,9 +52,8 @@
 <br/>
 
 <p align="center">
-  <img height="155" src="https://github-readme-stats.vercel.app/api?username=AMillionDriver&show_icons=true&hide_border=true&bg_color=1e1b29&title_color=f4a7b9&icon_color=f7c8d4&text_color=eadbe4&ring_color=f4a7b9" alt="GitHub Stats" />
-  &nbsp;
-  <img height="155" src="https://github-readme-stats.vercel.app/api/top-langs/?username=AMillionDriver&layout=compact&hide_border=true&bg_color=1e1b29&title_color=f4a7b9&text_color=eadbe4&langs_count=6" alt="Top Languages" />
+  <img width="415" src="./assets/github_stats.svg" alt="GitHub Stats" />
+  <img width="415" src="./assets/top_langs.svg" alt="Top Languages" />
 </p>
 
 <p align="center">
